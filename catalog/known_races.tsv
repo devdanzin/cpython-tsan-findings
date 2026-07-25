@@ -222,4 +222,5 @@ TSAN-0060	Python/ceval.c:initialize_locals | Python/ceval.c:initialize_locals
 TSAN-0061	Include/cpython/pyatomic_gcc.h:_Py_atomic_load_uintptr_relaxed | Objects/object.c:_PyTrash_thread_deposit_object
 TSAN-0062	Objects/dictobject.c:dictiter_iternext_threadsafe | Objects/dictobject.c:dictiter_iternextitem
 TSAN-0062	Objects/dictobject.c:dictiter_iternext_threadsafe | Objects/dictobject.c:dictiter_iternextvalue
+TSAN-0062	Objects/dictobject.c:dictiter_iternext_threadsafe | Objects/dictobject.c:dictiter_reduce
 TSAN-0062	Objects/dictobject.c:dictreviter_iter_lock_held | Objects/dictobject.c:dictreviter_iternext

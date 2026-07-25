@@ -249,3 +249,22 @@ completed work**, not a new finding.
 | `cProfile` (`-cpu_load`) | **KNOWN → TSAN-0008** (`_lsprof` `profiler_init`/`clearEntries`/`freeEntry`/`RotatingTree` cluster; concurrent profiler use, residual of gh-116738/#138229). |
 | `profiling_sampling_heatmap_collector` | **KNOWN → TSAN-0014** (`sortslice_copy` = concurrent `list.sort()` of a shared list). |
 | `tomllib__parser` | **Borderline / not minted.** `set_repr_lock_held`→`set_next` racing `set_dealloc`/`free_entries` = a shared-set repr'd while concurrently freed (borrowed-ref SEGV). Did NOT reproduce from simple repr-vs-drop (repr holds a strong ref); set-FT area (TSAN-0054/#144357, #152288). Needs the vehicle. |
+
+## cpython-review-toolkit informed-explore, slice `obj-mappings` (2026-07-25) — 1 new (TSAN-0062)
+
+Not a fuzzing fleet: a targeted static+stress review pass over `Objects/dictobject.c` +
+`Objects/setobject.c` (reviewed ref `4f3be1b5777`; both files byte-identical to the matrix
+build `a1d580430c8`).
+
+| id | what races | severity | notes |
+|----|-----------|----------|-------|
+| **TSAN-0062** | **dict `values()`/`items()`/`reversed()` iterators** reach the exhaustion double-DECREF through three function pairs TSAN-0053 does not name: `dictiter_iternextvalue:5907` and `dictiter_iternextitem:6185` feed the *same* `dictiter_iternext_threadsafe` `fail:` drop (`:6158-6159`), and `reversed(d)` has its own instance in `dictreviter_iternext:6347` / `dictreviter_iter_lock_held:6338`. The reversed case is structurally worse: `d = di->di_dict` is captured at `:6347` **before** `Py_BEGIN_CRITICAL_SECTION(d)` at `:6352`, so the lock is real but guards the wrong object — two threads capture the same `d`, serialise on the CS, and **both** run `fail:` | **HIGH (crashes)** | **NEW; not filed.** 3 net-new signatures vs `known_races.tsv`. TSan: 6 unique races / 6 CPython / 0 noise, all 10 scenarios exit 66 on `release-ft-nojit-tsan`. Hard crash **13/30 SIGABRT** on `debug-ft-nojit` (`validate_refcounts`, `refcount -1`, type `dict`/`set`) when the container is owned *solely* by the iterator; **0/30** on `release-ft-nojit`, `debug-gil-nojit`, `release-gil-nojit`. **Fix-completeness point:** #154130's repro exercises only `dictiter_iternextkey`, so a fix scoped there leaves `d.values()`, `d.items()`, `reversed(d)` broken. Best move = comment on the OPEN cpython#154130 rather than file new |
+
+**Toolkit defect found in the same pass** (recorded in the TSAN-0062 `notes`): the
+cpython-review-toolkit rule written *for this class* — `scan_ft_races.py` T3
+(`iternext_double_decref`) — finds none of TSAN-0053 / TSAN-0054 / TSAN-0062, because
+`scan_ft_races.py:373` suppresses the whole rule when `_has_lock(body)` is true *anywhere* in
+the function, with no check that the flagged drop lies inside the critical section it found.
+Measured on a 22-line reduction of `setiter_iternext`: 0 findings as shipped, 1
+`iternext_double_decref` with the two `Py_*_CRITICAL_SECTION` lines deleted. In `setiter_iternext`
+the section ends at `:1127`, two lines before the drop at `:1130-1131`.
