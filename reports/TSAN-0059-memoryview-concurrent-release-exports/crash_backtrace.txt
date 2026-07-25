@@ -1,0 +1,1 @@
+python: Objects/memoryobject.c:1116: void _memory_release(PyMemoryViewObject *): Assertion `self->mbuf->exports > 0' failed.

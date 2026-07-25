@@ -1,0 +1,44 @@
+{
+  "id": "TSAN-0059",
+  "slug": "memoryview-concurrent-release-exports",
+  "title": "memoryview: concurrent release() (and release-vs-access) races the non-atomic mbuf->exports counter -> _memory_release abort (exports > 0) / released-buffer read",
+  "description": "Objects/memoryobject.c manages the shared managed-buffer export count (self->mbuf->exports) and the per-view release with plain, non-atomic accesses. Two threads calling memoryview.release() on views of the same buffer (or release() racing an access like mv.readonly / mv[i] / hash(mv)) race mbuf->exports: _memory_release (memoryobject.c:1115) decrements it non-atomically, so concurrent releases drive it below zero and _memory_release's assert(self->mbuf->exports > 0) (memoryobject.c:1116) fires, and a reader (memory_readonly_get / memory_item / memory_subscript / memory_hash) can observe a half-released buffer. Crash-shaped: the exports counter underflow -> abort, with a released-buffer-read UAF angle. Known area: this is exactly what cpython#127716 ('make memoryview thread safe in free-threading -- especially concurrent releasing the memoryviews') tracks.",
+  "signatures": [
+    "Objects/memoryobject.c:_memory_release | Objects/memoryobject.c:_memory_release",
+    "Objects/memoryobject.c:_memory_release | Objects/memoryobject.c:memory_readonly_get",
+    "Objects/memoryobject.c:_memory_release | Objects/memoryobject.c:memory_item",
+    "Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_readonly_get",
+    "Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_item",
+    "Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_hash",
+    "Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_subscript"
+  ],
+  "crash_signature": "memoryobject.c:1116 _memory_release Assertion self->mbuf->exports > 0 (exports underflow)",
+  "sites": [
+    "Objects/memoryobject.c _memory_release:1115-1116 (non-atomic self->mbuf->exports decrement + the aborting assert exports>0)",
+    "Objects/memoryobject.c mbuf_release:112 (releases the managed buffer)",
+    "Objects/memoryobject.c memory_readonly_get:3483 / memory_item / memory_subscript / memory_hash (readers of a concurrently-released view)"
+  ],
+  "race_kind": "non-atomic shared counter (mbuf->exports) + released-buffer read: concurrent memoryview.release() (or release vs access) underflows exports -> abort; released-buffer read is a UAF angle. TSan data-race stanzas AND a crash face.",
+  "shared_state": "the managed buffer's export count self->mbuf->exports (shared by all views of one buffer) and the per-view release flag, mutated/read concurrently with no synchronization",
+  "severity": "HIGH (memory-safety). Concurrent release() of shared memoryviews underflows the exports counter and reads released buffers. Known/tracked: cpython#127716.",
+  "reproduced": true,
+  "repro": "repro.py",
+  "repro_reliability": "high: 5/5 crash on debug-ft-nojit and debug-ft-nojit-asan (assert self->mbuf->exports > 0 at memoryobject.c:1116), exit-66 TSan data race on debug-ft-nojit-tsan. NT=8 (half release()+re-create, half read readonly/mv[0]) on views of one shared bytearray.",
+  "suggested_fix": "Make mbuf->exports atomic (or take a critical section on the managed buffer) across release() and the buffer-acquire/read paths, per cpython#127716.",
+  "status": "reported",
+  "upstream_issue": 127716,
+  "found_date": "2026-07-25",
+  "found_in": "magalu_tsan (cloud --tsan fleet; sessions sqlite3_dbapi2 (Binary=memoryview) + graphlib)",
+  "vehicles": [
+    "magalu_tsan/sqlite3_dbapi2-warning_threadsanitizer_data_race-tsanNEW",
+    "magalu_tsan/graphlib-warning_threadsanitizer_data_race-tsanNEW"
+  ],
+  "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0, heads/main:a1d580430c8). Crash on debug-ft-nojit + debug-ft-nojit-asan.",
+  "confirmed_unfixed_on": "heads/main:a1d580430c8 (Jul 18 2026)",
+  "notes": "KNOWN -> cpython#127716 ('make memoryview thread safe in free-threading', @kumaraditya303, open; body: 'especially concurrent releasing the memoryviews'). Prior fix #127412/gh-127085 addressed one exports race; the release-side exports underflow is still open under #127716. #149816 item (129) 'Reentrant __index__ released-buffer dereference' + (132, DONE) 'Non-atomic exports race in memoryview.hex' are related memoryview faces. Distinct from TSAN-0055 (memoryiter_next double-DECREF). Not a new filing; corroborates #127716.",
+  "related_issues": [
+    {"num": 127716, "note": "OPEN umbrella 'make memoryview thread safe in free-threading -- especially concurrent releasing'. Our finding is exactly this."},
+    {"num": 149816, "note": "item (129) reentrant __index__ released-buffer deref; (132 DONE) non-atomic exports in .hex -- related memoryview faces."},
+    {"num": 127412, "note": "closed prior fix (gh-127085) for a memoryview->exports race; release-side still open."}
+  ]
+}

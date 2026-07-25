@@ -238,3 +238,14 @@ completed work**, not a new finding.
 | `_android_support` | **KNOWN → cpython#154523** (`TextIOWrapper.detach()` buffer slot). Value-benign on aligned hw (verified earlier); already filed. Suppressed. |
 | `socket` (`sock_initobj_impl\|socket_close`) + `mailbox` (`_io_FileIO___init___impl\|internal_close`) | **Borderline / not minted.** Concurrent re-`__init__` of a shared socket/FileIO racing `close` — fd-lifecycle races (FileIO side is the TSAN-0024 / cpython#151707 family; socket is the analogue). Re-initialising a live shared object is unusual; left documented, uncataloged. |
 | `_colorize` | **RESOLVED via shrinkray → KNOWN = TSAN-0006 slow-mode residual = cpython#153981.** shrinkray reduced the 1313-line vehicle to 25 lines: the shared iterator was `itertools.count(10**18, 2)` next()+repr()'d by 4 threads (`_colorize`/weird-subclasses/managed-dict all incidental). = the big-int `long_cnt` repr **use-after-free** (`count_repr` borrows `lz->long_cnt`, `count_nextlong` replaces+returns it, `next()` caller frees it → SEGV in `PyObject_Repr`), the slow-mode residual #153908/#153917 left unfixed. Filed as **cpython#153981** (fix PR #153983), already corroborated by us. Small-int count = 0/5 (fixed); big-int = 5/5 on debug-ft + asan. |
+
+## magalu_tsan batch 4 (2026-07-25, 8 sessions) — 0 new; 1 clean known-crash repro (TSAN-0059)
+
+| session | verdict |
+|---------|---------|
+| `sqlite3_dbapi2` + `graphlib` | **KNOWN → TSAN-0059 = cpython#127716.** Concurrent `memoryview.release()` underflows non-atomic `mbuf->exports` → `_memory_release` `assert(exports>0)` abort, **5/5**. (`sqlite3.Binary`=memoryview.) #127716 'make memoryview thread safe — especially concurrent releasing'. Clean repro cataloged. |
+| `fileinput` + `wsgiref_types` | **KNOWN.** `descr_get_qualname` = TSAN-0043 (#154044-adjacent), `ga_iternext` = TSAN-0045 (#154043), unicode `PyUnicode_IS_ASCII`/`_copy_characters` = shared-string `#153928`. |
+| `re__parser` | **KNOWN → TSAN-0026** (`iter_iternext` seqiter; suppressed in gateway). |
+| `cProfile` (`-cpu_load`) | **KNOWN → TSAN-0008** (`_lsprof` `profiler_init`/`clearEntries`/`freeEntry`/`RotatingTree` cluster; concurrent profiler use, residual of gh-116738/#138229). |
+| `profiling_sampling_heatmap_collector` | **KNOWN → TSAN-0014** (`sortslice_copy` = concurrent `list.sort()` of a shared list). |
+| `tomllib__parser` | **Borderline / not minted.** `set_repr_lock_held`→`set_next` racing `set_dealloc`/`free_entries` = a shared-set repr'd while concurrently freed (borrowed-ref SEGV). Did NOT reproduce from simple repr-vs-drop (repr holds a strong ref); set-FT area (TSAN-0054/#144357, #152288). Needs the vehicle. |
