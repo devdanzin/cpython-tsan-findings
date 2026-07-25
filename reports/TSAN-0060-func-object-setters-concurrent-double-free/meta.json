@@ -1,0 +1,49 @@
+{
+  "id": "TSAN-0060",
+  "slug": "func-object-setters-concurrent-double-free",
+  "title": "function object: concurrent assignment to __defaults__ / __kwdefaults__ / __code__ (and read-while-assign) double-frees the replaced object -> _Py_NegativeRefcount abort / UAF",
+  "description": "The function-object attribute setters in Objects/funcobject.c mutate the shared PyFunctionObject slot with a bare Py_XSETREF and no critical section: func_set_defaults (funcobject.c:776 Py_XSETREF(op->func_defaults, ...)), func_set_kwdefaults (:819), func_set_code (:689), and func_set_annotate (:857/:861) all read the old slot value, store the new one, and Py_DECREF the old one with no lock. Two threads assigning f.__defaults__ (or __kwdefaults__ / __code__) concurrently both read and decref the SAME old tuple/dict/code object, driving its refcount negative and freeing it while still referenced -- a double-free / use-after-free. A reader racing an assign is the same hazard: another thread calling f() reads op->func_defaults / op->func_kwdefaults in Python/ceval.c:initialize_locals (filling missing positional/keyword args), or reads op->func_code via PyFunction_GET_CODE (Include/cpython/funcobject.h) at call/specialization time (Python/specialize.c:specialize_py_call), while the setter frees the old object under it. Crash-shaped: ./Include/refcount.h:520 _Py_NegativeRefcount abort ('object has negative ref count', object type name: tuple/dict/code) on a debug-ft build, and downstream fallout on the freed object (PyObject_Repr SEGV, _Py_TYPE_impl read, deferred-refcount _Py_MergeZeroLocalRefcount / _Py_ExplicitMergeRefcount merge on the doubly-freed object). This is the func_set_qualname class of cpython#153297; the in-flight fix PR gh-153335 gives __name__ / __qualname__ / __code__ critical-section treatment but does NOT cover __defaults__ / __kwdefaults__ / __annotate__, so those setters survive it.",
+  "signatures": [
+    "Objects/funcobject.c:func_set_defaults | Python/ceval.c:initialize_locals",
+    "Include/cpython/funcobject.h:PyFunction_GET_CODE | Objects/funcobject.c:func_set_code",
+    "Objects/funcobject.c:func_set_defaults | Objects/funcobject.c:func_set_defaults",
+    "Objects/funcobject.c:func_set_kwdefaults | Objects/funcobject.c:func_set_kwdefaults",
+    "Objects/funcobject.c:func_set_code | Objects/funcobject.c:func_set_code",
+    "Objects/funcobject.c:func_set_code | Python/specialize.c:specialize_py_call",
+    "Objects/funcobject.c:func_set_code | Python/ceval.c:initialize_locals",
+    "Python/ceval.c:initialize_locals | Python/ceval.c:initialize_locals",
+    "? | Objects/funcobject.c:func_set_defaults",
+    "? | Objects/funcobject.c:func_set_code"
+  ],
+  "crash_signature": "Include/refcount.h:520 _Py_NegativeRefcount Assertion 'object has negative ref count' (object type name: tuple, from func_set_defaults double-DECREF of the old __defaults__ tuple)",
+  "crash_signature_alt": "same double-free reached via __kwdefaults__ (dict) or __code__ (code); downstream fallout: PyObject_Repr SEGV / _Py_TYPE_impl read / _Py_MergeZeroLocalRefcount|_Py_ExplicitMergeRefcount on the freed function-attribute object",
+  "sites": [
+    "Objects/funcobject.c func_set_defaults:752, Py_XSETREF(op->func_defaults, ...):776 (bare, no critical section)",
+    "Objects/funcobject.c func_set_kwdefaults:795, Py_XSETREF(op->func_kwdefaults, ...):819 (bare)",
+    "Objects/funcobject.c func_set_code:645, Py_XSETREF(op->func_code, ...):689 (bare)",
+    "Objects/funcobject.c func_set_annotate:857/:861 Py_XSETREF(self->func_annotate, ...) (bare; not exercised in the repro but same shape)",
+    "Python/ceval.c initialize_locals (reads op->func_defaults / op->func_kwdefaults when filling missing args)",
+    "Include/cpython/funcobject.h PyFunction_GET_CODE / Python/specialize.c specialize_py_call (read op->func_code at call/specialization)"
+  ],
+  "race_kind": "unsynchronized read-modify-write of a shared PyObject* slot: Py_XSETREF (read old + store new + Py_DECREF old) with no critical section, run concurrently by two setters (double-DECREF -> negative refcount / double-free) or a setter vs a caller reading the slot (UAF). TSan data-race stanzas AND a crash face (_Py_NegativeRefcount abort).",
+  "shared_state": "a single shared function object's func_defaults / func_kwdefaults / func_code (and func_annotate) slots, assigned via f.__defaults__= / f.__kwdefaults__= / f.__code__= from several threads while other threads call f()",
+  "severity": "HIGH (memory-safety). Concurrent assignment to a shared function's __defaults__/__kwdefaults__/__code__ double-frees the replaced tuple/dict/code object; a caller racing the assign reads a freed object. Known/tracked: cpython#153297.",
+  "reproduced": true,
+  "repro": "repro.py",
+  "repro_reliability": "high: aborts ~every run (5/5) on debug-ft-nojit with PYTHON_GIL=0. 6 setter threads doing f.__defaults__=(i,i) + 4 reader threads calling f(). __kwdefaults__ (dict) and __code__ reproduce identically by swapping the assigned attribute. TSan build (debug-ft-nojit-tsan) reports the data race (exit 66). (Verified 2026-07-25.)",
+  "suggested_fix": "Give func_set_defaults / func_set_kwdefaults / func_set_annotate the same per-object critical-section treatment gh-153335 applies to __name__/__qualname__/__code__ (Py_BEGIN_CRITICAL_SECTION(op) around the Py_XSETREF), and audit for any remaining bare-Py_XSETREF function-object setters.",
+  "status": "reported",
+  "upstream_issue": 153297,
+  "found_date": "2026-07-25",
+  "found_in": "fusil --tsan --tsan-mutate-callables (op-m shared-callable mutation; fleet fusil-tsan_fleet_16, debug-ft-nojit-tsan). Independently surfaced the __defaults__/__kwdefaults__ siblings not covered by gh-153335.",
+  "vehicles": [
+    "fusil-tsan_fleet_16/inst-01/python/encodings_iso8859_1-warning_threadsanitizer_data_race-tsanNEW",
+    "fusil-tsan_fleet_16/inst-01/python/os-warning_threadsanitizer_data_race-tsanNEW-2"
+  ],
+  "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0, heads/main:a1d580430c8). Abort on debug-ft-nojit.",
+  "confirmed_unfixed_on": "heads/main:a1d580430c8 (Jul 2026); gh-153335 (in-flight fix for the func_set_qualname class) does NOT cover __defaults__/__kwdefaults__/__annotate__.",
+  "notes": "KNOWN -> cpython#153297 (func_set_qualname double-decref under free-threading; filed by Naserume, fix PR gh-153335 OPEN). devdanzin posted a comment on #153297 (2026-07-25) pointing out the uncovered __defaults__/__kwdefaults__/__annotate__ siblings, with the 6-setter/4-reader repro. This catalog entry exists so fusil --tsan-dedup-prune folds the (very reliable, very fast) op-m double-free in-loop instead of keeping ~1300 duplicate dirs per fleet -- op-m aborts near-instantly and otherwise starves the rest of the op-mix. Not a new filing; corroborates #153297 and extends its coverage. The `initialize_locals | initialize_locals` and `func_set_code | initialize_locals` signatures are the caller-side read (reading func_defaults/func_code while a setter frees it) of the same race.",
+  "related_issues": [
+    {"num": 153297, "note": "OPEN 'func_set_qualname double-decref' under free-threading. Our op-m find is the __defaults__/__kwdefaults__/__code__ variant; fix PR gh-153335 covers __name__/__qualname__/__code__ but NOT __defaults__/__kwdefaults__/__annotate__."}
+  ]
+}

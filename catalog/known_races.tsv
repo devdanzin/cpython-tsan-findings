@@ -205,3 +205,13 @@ TSAN-0059	Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_ha
 TSAN-0059	Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_item
 TSAN-0059	Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_readonly_get
 TSAN-0059	Objects/memoryobject.c:mbuf_release | Objects/memoryobject.c:memory_subscript
+TSAN-0060	? | Objects/funcobject.c:func_set_code
+TSAN-0060	? | Objects/funcobject.c:func_set_defaults
+TSAN-0060	Include/cpython/funcobject.h:PyFunction_GET_CODE | Objects/funcobject.c:func_set_code
+TSAN-0060	Objects/funcobject.c:func_set_code | Objects/funcobject.c:func_set_code
+TSAN-0060	Objects/funcobject.c:func_set_code | Python/ceval.c:initialize_locals
+TSAN-0060	Objects/funcobject.c:func_set_code | Python/specialize.c:specialize_py_call
+TSAN-0060	Objects/funcobject.c:func_set_defaults | Objects/funcobject.c:func_set_defaults
+TSAN-0060	Objects/funcobject.c:func_set_defaults | Python/ceval.c:initialize_locals
+TSAN-0060	Objects/funcobject.c:func_set_kwdefaults | Objects/funcobject.c:func_set_kwdefaults
+TSAN-0060	Python/ceval.c:initialize_locals | Python/ceval.c:initialize_locals
