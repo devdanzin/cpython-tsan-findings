@@ -76,11 +76,17 @@ Modules/_localemodule.c:locale_decode_monetary
 # both-collapsed form. Not CPython's to fix.
 ^Objects/typeobject.c:tp_new_wrapper \| Objects/typeobject.c:tp_new_wrapper$
 
-# Subinterpreter machinery -- out of scope per cpython#143232. Additional pairings seen in fleet-03
-# from _interpchannels / _interpreters (structseq construction + interpreter-state whence).
-Objects/listobject.c:list_resize \| Objects/structseq.c:structseq_new_impl
-Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release \| Objects/structseq.c:structseq_new_impl
+# Subinterpreter machinery -- out of scope per cpython#143232. Interpreter-state whence read/write
+# during concurrent interpreter creation.
 Python/pystate.c:_PyInterpreterState_GetWhence \| Python/pystate.c:_PyInterpreterState_SetWhence
+# NOTE (2026-07-25): the two `structseq_new_impl | list_resize` / `| _Py_atomic_store_ptr_release`
+# pairings formerly suppressed here as "subinterp machinery" were RE-TRIAGED and are NOT subinterp:
+# structseq_new_impl does PySequence_Fast(arg) (no copy for a list) then reads item ptrs with
+# PySequence_Fast_GET_ITEM (structseq.c:234) under NO critical section, racing another thread's
+# list.append -> list_resize atomic ob_item publish. That is the TSAN-0013 shared-list-nonatomic-read
+# class (a real bug per Yhg1s), reached via a C struct-sequence constructor. Confirmed with a clean
+# NON-subinterpreter repro: pwd.struct_passwd(shared_list) (reports/TSAN-0013.../repro_structseq.py,
+# exit 66 on debug-ft-nojit-tsan). Now CATALOGED as TSAN-0013 faces (unsuppressed) instead of masked.
 
 # fleet-04: another subinterpreter-machinery pairing (out of scope per cpython#143232).
 Modules/posixmodule.c:posixmodule_exec \| Objects/structseq.c:count_members

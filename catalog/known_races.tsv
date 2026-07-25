@@ -67,10 +67,12 @@ TSAN-0012	Modules/faulthandler.c:faulthandler_enable | Modules/faulthandler.c:fa
 TSAN-0013	Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Modules/_elementtree.c:_elementtree_XMLParser__setevents_impl
 TSAN-0013	Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Objects/bytearrayobject.c:bytearray___init___impl
 TSAN-0013	Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Objects/stringlib/join.h:stringlib_bytes_join
+TSAN-0013	Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Objects/structseq.c:structseq_new_impl
 TSAN-0013	Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ssize_relaxed | Include/object.h:_Py_SIZE_impl
 TSAN-0013	Modules/_elementtree.c:_elementtree_XMLParser__setevents_impl | Objects/listobject.c:list_resize
 TSAN-0013	Objects/bytearrayobject.c:bytearray___init___impl | Objects/listobject.c:list_resize
 TSAN-0013	Objects/listobject.c:list_resize | Objects/stringlib/join.h:stringlib_bytes_join
+TSAN-0013	Objects/listobject.c:list_resize | Objects/structseq.c:structseq_new_impl
 TSAN-0014	Include/cpython/pyatomic_gcc.h:_Py_atomic_load_ptr | Objects/listobject.c:binarysort
 TSAN-0014	Include/cpython/pyatomic_gcc.h:_Py_atomic_load_ptr | Objects/listobject.c:sortslice_copy_decr
 TSAN-0014	Include/cpython/pyatomic_gcc.h:_Py_atomic_load_ptr | Objects/listobject.c:sortslice_copy_incr

@@ -10,12 +10,15 @@
     "Modules/_elementtree.c:_elementtree_XMLParser__setevents_impl | Objects/listobject.c:list_resize",
     "Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Modules/_elementtree.c:_elementtree_XMLParser__setevents_impl",
     "Objects/bytearrayobject.c:bytearray___init___impl | Objects/listobject.c:list_resize",
-    "Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Objects/bytearrayobject.c:bytearray___init___impl"
+    "Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Objects/bytearrayobject.c:bytearray___init___impl",
+    "Objects/listobject.c:list_resize | Objects/structseq.c:structseq_new_impl",
+    "Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Objects/structseq.c:structseq_new_impl"
   ],
   "sites": [
     "Include/object.h _Py_SIZE_impl (plain Py_SIZE read, e.g. UNPACK_SEQUENCE)",
     "Objects/stringlib/join.h stringlib_bytes_join:63 (plain PyList_GET_ITEM read via b''.join)",
-    "Objects/listobject.c list_resize:165 (atomic release store of ob_item on append/pop)"
+    "Objects/listobject.c list_resize:165 (atomic release store of ob_item on append/pop)",
+    "Objects/structseq.c structseq_new_impl:234 (plain PySequence_Fast_GET_ITEM read of the shared arg list, no critical section, in a C struct-sequence constructor e.g. pwd.struct_passwd)"
   ],
   "race_kind": "read-while-mutate on a shared builtin list (non-atomic reader vs atomic writer)",
   "shared_state": "the shared list's ob_item pointer / ob_size",
@@ -23,7 +26,8 @@
   "reproduced": true,
   "repro": [
     "repro_size.py (Py_SIZE face)",
-    "repro_join.py (bytes_join face)"
+    "repro_join.py (bytes_join face)",
+    "repro_structseq.py (structseq_new_impl face: pwd.struct_passwd(shared_list) vs list.append; exit 66 on debug-ft-nojit-tsan, verified 2026-07-25)"
   ],
   "repro_reliability": "deterministic (exit 66)",
   "suggested_fix": "make the list readers use the atomic accessors the writer already uses -- _PyList_GetItemRef / an atomic Py_SIZE load -- rather than plain PyList_GET_ITEM / Py_SIZE. Systemic: audit list (and other builtin container) read sites for non-atomic access under FT.",
@@ -37,7 +41,7 @@
   "found_date": "2026-07-15",
   "found_in": "fusil-tsan_fleet_01",
   "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0, heads/main:bcf98ddbc40)",
-  "notes": "Formerly SUPPRESSED as an assumed non-bug ('concurrent unsynchronized access to a shared builtin'); un-suppressed after the Yhg1s ruling. Py_SIZE, bytes_join, and marshal (TSAN-0010) are the same class with different reader call sites. Cross-check gh-116738: this is exactly the builtin-thread-safety audit's remit. API-SEARCH 2026-07-17: reframed as the reader-side residual of the KNOWN, CLOSED list-race class #129069 (writes fixed by #131882; TSan suppressions since removed), governed by the merged #142519 documented contract (list reads are atomic item reads). Not a novel 'lists race' discovery -- frame as 'these specific readers skipped the documented atomic load'. Both surfaced only via gh api.",
+  "notes": "Formerly SUPPRESSED as an assumed non-bug ('concurrent unsynchronized access to a shared builtin'); un-suppressed after the Yhg1s ruling. Py_SIZE, bytes_join, and marshal (TSAN-0010) are the same class with different reader call sites. Cross-check gh-116738: this is exactly the builtin-thread-safety audit's remit. API-SEARCH 2026-07-17: reframed as the reader-side residual of the KNOWN, CLOSED list-race class #129069 (writes fixed by #131882; TSan suppressions since removed), governed by the merged #142519 documented contract (list reads are atomic item reads). Not a novel 'lists race' discovery -- frame as 'these specific readers skipped the documented atomic load'. Both surfaced only via gh api. 2026-07-25 (fleet_17): added the structseq_new_impl reader face -- pwd.struct_passwd(shared_list) (and any PyStructSequence constructor) does PySequence_Fast(arg) (returns the list uncopied) then reads item ptrs via PySequence_Fast_GET_ITEM (structseq.c:234) under NO critical section, racing list.append's list_resize atomic ob_item publish. The two structseq signatures were previously MIS-SUPPRESSED as fleet-03 'subinterp machinery' (they showed up in _interpchannels/_interpreters) -- but pwd.struct_passwd is a clean NON-subinterpreter repro (repro_structseq.py, exit 66), so they are the generic shared-list-reader bug, now unsuppressed and cataloged here.",
   "fleet02_notes": [
     "fleet-02: _elementtree XMLParser._setevents aliases the caller's live list via PySequence_Fast and reads it unlocked -- another reader face of this shared-list class (TSAN-0022 folded)"
   ],
