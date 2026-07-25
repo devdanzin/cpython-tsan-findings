@@ -25,7 +25,12 @@ for t in ts: t.start()
 for t in ts: t.join()
 ```
 
-**5/5** crash on `debug-ft-nojit` and `debug-ft-nojit-asan`: `Objects/memoryobject.c:1116: _memory_release: Assertion 'self->mbuf->exports > 0' failed.` TSan (`debug-ft-nojit-tsan`): `data race … memory_readonly_get` / `_memory_release` / `mbuf_release`.
+**5/5** crash on both `debug-ft-nojit` and `debug-ft-nojit-asan`. The abort has two faces of the *same* race, depending on build/scheduling — which non-atomic export counter underflows first:
+
+- **`debug-ft-nojit-asan`** → the memoryview's own counter: `Objects/memoryobject.c:1116: _memory_release: Assertion 'self->mbuf->exports > 0' failed.`
+- **plain `debug-ft-nojit`** → the exporter bytearray's counter (double-decremented negative on the release path): `Objects/bytearrayobject.c:89: bytearray_releasebuffer: Assertion 'obj->ob_exports >= 0' failed.`
+
+TSan (`debug-ft-nojit-tsan`): `data race … memory_readonly_get` / `_memory_release` / `mbuf_release`. (Re-verified 2026-07-25.)
 
 ## Disposition
 

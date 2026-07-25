@@ -1,1 +1,4 @@
 python: Objects/memoryobject.c:1116: void _memory_release(PyMemoryViewObject *): Assertion `self->mbuf->exports > 0' failed.
+
+--- second face (same race), plain debug-ft-nojit build (no ASan), re-verified 2026-07-25 ---
+python: Objects/bytearrayobject.c:89: void bytearray_releasebuffer(PyObject *, Py_buffer *): Assertion `obj->ob_exports >= 0' failed.
