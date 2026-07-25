@@ -61,6 +61,7 @@ TSAN-0011	Python/sysmodule.c:should_audit | Python/sysmodule.c:sys_addaudithook_
 TSAN-0012	Modules/faulthandler.c:faulthandler_disable | Modules/faulthandler.c:faulthandler_enable
 TSAN-0012	Modules/faulthandler.c:faulthandler_disable | Modules/faulthandler.c:faulthandler_is_enabled_impl
 TSAN-0012	Modules/faulthandler.c:faulthandler_disable | Modules/faulthandler.c:faulthandler_py_enable_impl
+TSAN-0012	Modules/faulthandler.c:faulthandler_disable_fatal_handler | Modules/faulthandler.c:faulthandler_enable
 TSAN-0012	Modules/faulthandler.c:faulthandler_disable_py_impl | Modules/faulthandler.c:faulthandler_enable
 TSAN-0012	Modules/faulthandler.c:faulthandler_enable | Modules/faulthandler.c:faulthandler_is_enabled_impl
 TSAN-0013	Include/cpython/pyatomic_gcc.h:_Py_atomic_store_ptr_release | Modules/_elementtree.c:_elementtree_XMLParser__setevents_impl

@@ -125,3 +125,11 @@ Python/crossinterp_exceptions.h:init_static_exctypes
 # (plain store `self->buffer=NULL` vs atomic LOAD_ATTR_SLOT load; detach transfers ownership, no DECREF,
 # reader try-increfs safely). Already filed upstream as cpython#154523. Not memory-unsafe; suppress.
 Modules/_io/textio.c:_io_TextIOWrapper_detach_impl
+
+# --- magalu fleet_tsan03-05 additions (2026-07-25) ---
+# FT subinterpreter machinery -- out of scope per cpython#143232. `_PyInterpreterState_New` is the
+# concurrent-interpreter-creation function; the fleet keeps producing new pairings of it against the
+# interpreter-state accessors read during creation (_PyInterpreterState_IsReady / _PyInterpreterState_GetIDObject
+# / PyInterpreterState_Next / _PyInterpreterState_GetWhence). Any race naming _PyInterpreterState_New is this
+# creation race (broad anchor, like the _PyExc_InitTypes entry above) -- avoids a new suppression line per pairing.
+Python/pystate.c:_PyInterpreterState_New
