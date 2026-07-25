@@ -133,3 +133,14 @@ Modules/_io/textio.c:_io_TextIOWrapper_detach_impl
 # / PyInterpreterState_Next / _PyInterpreterState_GetWhence). Any race naming _PyInterpreterState_New is this
 # creation race (broad anchor, like the _PyExc_InitTypes entry above) -- avoids a new suppression line per pairing.
 Python/pystate.c:_PyInterpreterState_New
+
+# --- fleet-17 additions (2026-07-25) ---
+
+# socket fd-NUMBER recycling -- known-UNFIXABLE per cpython#121544 ("Unfixable potential race
+# conditions on file descriptors", closed not-planned). fusil calls raw-fd socket funcs
+# (socket.close(fd)/dup/fromfd/create_connection/...) on shared int constants from many threads;
+# TSan's fd-shadow flags close(fd) in socket_close racing socket()/fd-reuse in sock_initobj_impl
+# (and sock_finalize). Not an FT regression -- both run under Py_BEGIN_ALLOW_THREADS, so the same
+# window exists in GIL builds (#132886); closing an fd another thread is allocating is a caller
+# lifecycle bug. See also #116912/#128277, umbrella #153852.
+Modules/socketmodule.c:sock_initobj_impl \| Modules/socketmodule.c:socket_close

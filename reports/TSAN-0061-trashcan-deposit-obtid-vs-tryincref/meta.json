@@ -1,0 +1,37 @@
+{
+  "id": "TSAN-0061",
+  "slug": "trashcan-deposit-obtid-vs-tryincref",
+  "title": "trashcan: _PyTrash_thread_deposit_object plain ob_tid store races _Py_TryIncref's relaxed-atomic ob_tid read (weakref reuse)",
+  "description": "When a refcount-0 object is deallocated with the C stack near its limit, _Py_Dealloc (Objects/object.c:3298, `margin < 2`) diverts to the trashcan, and _PyTrash_thread_deposit_object (Objects/object.c:3192) repurposes the object's `ob_tid` as the `tstate->delete_later` link with a PLAIN, non-atomic store while holding no LOCK_WEAKREFS. Concurrently another thread reads the SAME object's `ob_tid` with a relaxed atomic load: _Py_IsOwnedByCurrentThread (Include/cpython/object.h:578) <- _Py_TryIncrefFast <- _Py_TryIncref <- try_reuse_basic_ref (Objects/weakrefobject.c:349) <- add_subclass / PyWeakref_NewRef <- type_set_bases. The object is momentarily shared because a refcount-0 weakref stays discoverable in the referent's weakref list (its unlink-under-LOCK_WEAKREFS dealloc is deferred) while another thread TryIncref's it during weakref reuse. Plain write vs atomic read of the same 8-byte field = a real C11 data race (TSan: plain store vs relaxed-atomic load). The trashcan LIST itself (tstate->delete_later) is per-thread and safe -- the race is on the deposited object's ob_tid, not the trash state.",
+  "signatures": [
+    "Include/cpython/pyatomic_gcc.h:_Py_atomic_load_uintptr_relaxed | Objects/object.c:_PyTrash_thread_deposit_object"
+  ],
+  "sites": [
+    "Objects/object.c _PyTrash_thread_deposit_object:3192 (`op->ob_tid = tagged_ptr;` plain non-atomic store, no LOCK_WEAKREFS)",
+    "Objects/object.c _Py_Dealloc:3290-3300 (margin < 2 -> trashcan divert)",
+    "Include/cpython/object.h _Py_IsOwnedByCurrentThread:574-582 (relaxed-atomic ob_tid load)",
+    "Include/internal/pycore_object.h _Py_TryIncrefFast / _Py_TryIncref:521-539,727-740",
+    "Objects/weakrefobject.c try_reuse_basic_ref / get_or_create_weakref:330-353,410-447 (weakref reuse during type __bases__ mutation)"
+  ],
+  "race_kind": "non-atomic (plain) write vs relaxed-atomic read of a shared object's ob_tid. Genuine C11 data race; VALUE-BENIGN: the reader's TryIncref sees a clobbered ob_tid (tagged pointer / 0) != a real thread id, or _Py_REF_MERGED, so TryIncref fails and a fresh weakref is allocated -- no resurrection, no crash.",
+  "shared_state": "the deposited object's ob_tid field (repurposed as the per-tstate delete_later link by the trashcan), momentarily read by another thread's weakref-reuse TryIncref while the refcount-0 object is still linked in its referent's weakref list (deferred unlink)",
+  "severity": "LOW (value-benign). Real TSan data race but memory-safe: TryIncref fails cleanly on the clobbered ob_tid and reallocates. No crash observed (3/3 fleet_17 hits are exit-66 TSan reports, not aborts).",
+  "reproduced": false,
+  "repro": null,
+  "repro_reliability": "not independently reduced; 3 fleet_17 vehicles share the exact signature. Trigger requires (a) op-l __bases__ churn creating/reusing subclass weakrefs and (b) a refcount-0 object deallocated with the C stack near its limit (fusil's recursive __getattr__ bomb ~800 frames selects the trashcan path). The write side is deterministic; the read side (weakref reuse) varies.",
+  "suggested_fix": "Make the ob_tid store in _PyTrash_thread_deposit_object (object.c:3192) a relaxed-atomic store to pair with the relaxed-atomic loads in _Py_IsOwnedByCurrentThread / _Py_TryIncref.",
+  "status": "cataloged",
+  "upstream_issue": null,
+  "found_date": "2026-07-25",
+  "found_in": "fusil --tsan --tsan-mutate-types (op-l) fleet fusil-tsan_fleet_17, debug-ft-nojit-tsan. codecs-cpu_load / encodings_mac_cyrillic / encodings_rot_13.",
+  "vehicles": [
+    "fusil-tsan_fleet_17/inst-01/python/codecs-cpu_load-warning_threadsanitizer_data_race-tsanNEW",
+    "fusil-tsan_fleet_17/.../encodings_rot_13-warning_threadsanitizer_data_race-tsanNEW"
+  ],
+  "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0, heads/main:a1d580430c8).",
+  "confirmed_unfixed_on": "heads/main:a1d580430c8. GH-135682 ('Restrict trashcan to GC'ed objects', merged, authored the current object.c:3192) fixed the GC validate_refcounts ASSERT crash of cpython#135106, NOT this plain-write-vs-atomic-read TSan race, which persists.",
+  "notes": "Related to cpython#135106 ('merged objects should have ob_tid == 0' -- weakref + trashcan + ob_tid) and its fix GH-135682 / backport GH-135876. That fix targeted an assertion crash; the residual TSan data race on the ob_tid store is a distinct, value-benign facet. No open issue specifically covers the atomic aspect. Filing is OPTIONAL/low-priority (needs maintainer go-ahead per catalog policy); if filed, frame as 'make _PyTrash_thread_deposit_object ob_tid store atomic' and reference #135106/GH-135682. Cataloged (not suppressed) because it is a genuine race, so the fleet labels it instead of re-minting tsanNEW.",
+  "related_issues": [
+    {"num": 135106, "note": "merged objects should have ob_tid==0 (weakref+trashcan+ob_tid). Fix GH-135682 addressed the GC assert crash; this TSan race on the ob_tid store persists."}
+  ]
+}

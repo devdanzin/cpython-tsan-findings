@@ -215,3 +215,4 @@ TSAN-0060	Objects/funcobject.c:func_set_defaults | Objects/funcobject.c:func_set
 TSAN-0060	Objects/funcobject.c:func_set_defaults | Python/ceval.c:initialize_locals
 TSAN-0060	Objects/funcobject.c:func_set_kwdefaults | Objects/funcobject.c:func_set_kwdefaults
 TSAN-0060	Python/ceval.c:initialize_locals | Python/ceval.c:initialize_locals
+TSAN-0061	Include/cpython/pyatomic_gcc.h:_Py_atomic_load_uintptr_relaxed | Objects/object.c:_PyTrash_thread_deposit_object
