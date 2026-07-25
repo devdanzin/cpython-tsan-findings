@@ -164,3 +164,13 @@ Modules/socketmodule.c:sock_initobj_impl \| Modules/socketmodule.c:socket_close
 libc\.so
 libcrypto\.so
 libssl\.so
+# The three rules above are fusil-SIGNATURE regexes (post-hoc deduper only). fusil hands TSan just
+# the TSan-native subset of this file (tsan_dedup.tsan_native_suppressions), so those signature
+# regexes are NOT fed to TSAN_OPTIONS (TSan would reject the whole file: "failed to parse
+# suppressions"). For OpenSSL we ALSO give TSan a native `called_from_lib` rule so it drops those
+# libcrypto/libssl-internal races at the source (they only appear when the ssl module is used, so
+# this cannot over-suppress a CPython race). glibc is deliberately NOT given a called_from_lib rule:
+# libc.so is on nearly every stack, so it would over-suppress; the post-hoc `libc\.so` signature
+# rule (top racing site in libc only) is the correct precision for it.
+called_from_lib:libcrypto.so
+called_from_lib:libssl.so
