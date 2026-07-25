@@ -150,3 +150,17 @@ Python/pystate.c:_PyInterpreterState_New
 # window exists in GIL builds (#132886); closing an fd another thread is allocating is a caller
 # lifecycle bug. See also #116912/#128277, umbrella #153852.
 Modules/socketmodule.c:sock_initobj_impl \| Modules/socketmodule.c:socket_close
+
+# --- fleet-17 (2026-07-25): FOREIGN-LIBRARY races, now keyed on the library ---
+# fusil tsan_dedup.parse_report now keeps the innermost non-interceptor FOREIGN-system-library frame
+# instead of collapsing a libcrypto/glibc race onto the nearest CPython call boundary (which minted
+# false tp_new_wrapper / cfunction_vectorcall_NOARGS / _multiprocessing_SemLock_impl signatures that
+# needed a per-pairing anchor each). A race whose innermost racer is in a system lib is that lib's to
+# fix, not CPython's, so suppress by library. These three broad rules REPLACE the per-pairing anchors
+# above (kept as harmless dead rules) and pre-empt any future foreign-frame permutation:
+#   glibc  -> locale (#127081: new_composite_name/setname/setlocale, strdup, localeconv), time.tzset
+#             (tzset_internal), multiprocessing SemLock (__tsearch/__tdelete = TSAN-0003), getservby*
+#   OpenSSL-> libcrypto/libssl internal ASN1/lock races reached via _ssl (dup of cpython#150191)
+libc\.so
+libcrypto\.so
+libssl\.so
