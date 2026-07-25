@@ -6,6 +6,41 @@
 
 _AI Disclaimer: this report was drafted by Claude Code, which also created and ran the reproducer; the maintainer reviewed and edited it._
 
+## Crash face (memory-safety) — same bug, not merely value-benign
+
+Beyond the value-benign `length_hint` cursor race above, the shared set-iterator has a
+**memory-safety crash face** (found 2026-07-25 by reducing a `magalu_tsan` `tomllib._parser`
+vehicle whose original signature was `set_repr` vs `set_dealloc`/`free_entries`). The
+exhaustion path in `setiter_iternext` runs **outside** any per-iterator critical section
+(pre-#144357):
+
+```c
+si->si_pos = i+1;
+if (key == NULL) {          /* exhausted */
+    si->si_set = NULL;
+    Py_DECREF(so);          /* <-- drops the iterator's set ref, NOT under a per-iterator CS */
+    return NULL;
+}
+```
+
+When several threads share one set iterator and advance it to exhaustion concurrently, two of
+them both take this path and **double-`Py_DECREF` the underlying set** `so`. The set's refcount
+is driven to zero while it is still referenced → **use-after-free**: a later `setiter_iternext`
+dereferences the freed set at `assert(PyAnySet_Check(so))` (i.e. `Py_TYPE(so)`), or the freed
+set surfaces as a SEGV in `PyObject_GetIter`, a crash in `set_repr_lock_held`'s element
+`Py_DECREF`, or `validate_gc_objects: gc_get_refs(op) >= 0 ... refcount is too small`.
+
+`repro_crash_exhaust.py` (8 threads sharing one `iter(frozenset(range(33)))`, advancing to
+exhaustion and replacing on `StopIteration`) crashes **8/8** on `debug-ft-nojit-asan`
+(`PYTHON_GIL=0`); see `crash_backtrace_exhaust.txt`. This is a **gh-124397 "must not crash"
+violation**, so the shared set-iterator race is *not* merely value-benign.
+
+**Still the same bug and the same fix.** PR #144357, under `Py_GIL_DISABLED`, moves the whole
+`setiter_iternext` body under `Py_BEGIN_CRITICAL_SECTION2(self, so)`, marks exhaustion with a
+sticky `si_pos = -1` **instead of** `si_set = NULL; Py_DECREF(so)` in `iternext` (the set ref is
+dropped in `setiter_dealloc`), and adds `test_length_hint_exhaust_race` — essentially this
+reproducer. So #144357 fixes the crash too; no separate filing.
+
 ## Summary
 
 `setiterobject` (`Objects/setobject.c:1033`) is:

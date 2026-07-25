@@ -1,0 +1,21 @@
+# TSAN-0040 crash face (repro_crash_exhaust.py) — shared set-iterator exhaustion double-DECREF -> set UAF
+# debug-ft-nojit-asan, PYTHON_GIL=0. The SEGV site varies (all are the same freed-set UAF):
+#   setiter_iternext assert(PyAnySet_Check(so)) / PyObject_GetIter / set_repr element DECREF / validate_gc_objects.
+
+==684003==ERROR: AddressSanitizer: SEGV on unknown address (pc 0x5aad514533de bp 0x7889ea4f1d00 sp 0x7889ea4f1cc0 T2)
+SUMMARY: AddressSanitizer: SEGV /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/abstract.c:2818:12 in PyObject_GetIter
+--- top frames ---
+    #0 0x5aad514533de in PyObject_GetIter /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/abstract.c:2818:12
+    #1 0x5aad515fff3d in cfunction_vectorcall_FASTCALL /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/methodobject.c:449:24
+    #2 0x5aad514b03ef in _PyObject_VectorcallTstate /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_call.h:144:11
+    #3 0x5aad5189cc39 in _Py_VectorCallInstrumentation_StackRefSteal /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/ceval.c:768:11
+    #4 0x5aad518dd6d3 in _PyEval_EvalFrameDefault /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/generated_cases.c.h:1906:35
+    #5 0x5aad5189bad3 in _PyEval_EvalFrame /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_ceval.h:122:16
+    #6 0x5aad5189bad3 in _PyEval_Vector /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/ceval.c:2172:12
+    #7 0x5aad514b03ef in _PyObject_VectorcallTstate /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_call.h:144:11
+    #8 0x5aad514b630e in _PyObject_VectorcallPrepend /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/call.c:855:20
+    #9 0x5aad519682b2 in _PyObject_VectorcallTstate /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_call.h:144:11
+    #10 0x5aad519682b2 in context_run /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/context.c:731:29
+    #11 0x5aad514e1b7b in method_vectorcall_FASTCALL_KEYWORDS /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/descrobject.c:421:24
+    #12 0x5aad514b03ef in _PyObject_VectorcallTstate /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_call.h:144:11
+    #13 0x5aad5189cc39 in _Py_VectorCallInstrumentation_StackRefSteal /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/ceval.c:768:11
