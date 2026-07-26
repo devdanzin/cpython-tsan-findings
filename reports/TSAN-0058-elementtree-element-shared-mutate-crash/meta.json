@@ -11,7 +11,11 @@
     "Modules/_elementtree.c:create_extra | Modules/_elementtree.c:dealloc_extra",
     "Modules/_elementtree.c:create_extra | Modules/_elementtree.c:element_length",
     "Modules/_elementtree.c:dealloc_extra | Modules/_elementtree.c:element_add_subelement",
-    "Modules/_elementtree.c:element_add_subelement | Modules/_elementtree.c:element_length"
+    "Modules/_elementtree.c:element_add_subelement | Modules/_elementtree.c:element_length",
+    "Modules/_elementtree.c:_set_joined_ptr | Modules/_elementtree.c:element_get_text",
+    "Modules/_elementtree.c:create_extra | Modules/_elementtree.c:element_getitem",
+    "Modules/_elementtree.c:element_length | Objects/obmalloc.c:_PyMem_DebugRawFree",
+    "Modules/_elementtree.c:element_bool | Objects/obmalloc.c:_PyMem_DebugRawFree"
   ],
   "crash_signature": "_elementtree.c:704 element_dealloc Py_REFCNT(op)==0 (element/child premature free)",
   "sites": [
@@ -38,7 +42,7 @@
   ],
   "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0, --disable-gil --with-thread-sanitizer, heads/main:a1d580430c8). Crash reproduced on debug-ft-nojit and debug-ft-nojit-asan at the same commit. Original fleet build /home/ubuntu/projects/3.16_ft_debug_tsan.",
   "confirmed_unfixed_on": "heads/main:a1d580430c8 (Jul 18 2026)",
-  "notes": "KNOWN — maps to cpython#146022 (the 'make Element FT-safe' umbrella, which describes this exact clear-vs-read crash) + #149816 items 69/87 (fix PR #149918 in flight). NOT a new filing; our repro corroborates #146022. Element-side companion of TSAN-0031 (TreeBuilder). Whole module is Py_MOD_GIL_NOT_USED with zero critical sections (gh-116738 audit). Prior-art searched 2026-07-24 via gh api. Optional: add the 5/5 element_dealloc-abort repro as a corroborating comment on #146022.",
+  "notes": "KNOWN \u2014 maps to cpython#146022 (the 'make Element FT-safe' umbrella, which describes this exact clear-vs-read crash) + #149816 items 69/87 (fix PR #149918 in flight). NOT a new filing; our repro corroborates #146022. Element-side companion of TSAN-0031 (TreeBuilder). Whole module is Py_MOD_GIL_NOT_USED with zero critical sections (gh-116738 audit). Prior-art searched 2026-07-24 via gh api. Optional: add the 5/5 element_dealloc-abort repro as a corroborating comment on #146022. 2026-07-26 (fleet_18): added text/getitem/len/bool faces of the same shared-Element mutate-vs-read UAF (the _PyMem_DebugRawFree ones = clear()->dealloc_extra free-poison racing a live extra->length read). All #146022.",
   "related_issues": [
     {
       "num": 146022,
@@ -46,7 +50,7 @@
     },
     {
       "num": 149816,
-      "note": "'22 free-threading race conditions' — item (69) 'Unsynchronized extra pointer dereference in len' = our element_length race; item (87) 'Unsynchronized Element.text borrowed-pointer race' = our tail race."
+      "note": "'22 free-threading race conditions' \u2014 item (69) 'Unsynchronized extra pointer dereference in len' = our element_length race; item (87) 'Unsynchronized Element.text borrowed-pointer race' = our tail race."
     },
     {
       "num": 149918,
@@ -58,7 +62,7 @@
     },
     {
       "num": 145568,
-      "note": "gh-145568/PR gh-145569 (abandoned) — only added a critical section to TreeBuilder.handle_end."
+      "note": "gh-145568/PR gh-145569 (abandoned) \u2014 only added a critical section to TreeBuilder.handle_end."
     }
   ]
 }

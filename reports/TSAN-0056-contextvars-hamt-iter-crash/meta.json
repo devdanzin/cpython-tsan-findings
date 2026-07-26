@@ -6,7 +6,8 @@
   "signatures": [
     "Python/hamt.c:hamt_baseiter_tp_iternext | Python/hamt.c:hamt_iterator_next",
     "Python/hamt.c:hamt_iterator_bitmap_next | Python/hamt.c:hamt_iterator_next",
-    "Python/hamt.c:hamt_iterator_bitmap_next | Python/hamt.c:hamt_iterator_bitmap_next"
+    "Python/hamt.c:hamt_iterator_bitmap_next | Python/hamt.c:hamt_iterator_bitmap_next",
+    "Python/hamt.c:hamt_baseiter_tp_iternext | Python/hamt.c:hamt_baseiter_tp_iternext"
   ],
   "crash_signature": "SEGV Include/object.h:_Py_TYPE_impl",
   "sites": [
@@ -32,7 +33,7 @@
   ],
   "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0, --disable-gil --with-thread-sanitizer, heads/main:a1d580430c8, Jul 18 2026, Clang 21). Crash reproduced on debug-ft-nojit (plain free-threaded debug, no TSan) and debug-ft-nojit-asan at the same commit. Original fleet build /home/ubuntu/projects/3.16_ft_debug_tsan.",
   "confirmed_unfixed_on": "heads/main:a1d580430c8 (Jul 18 2026)",
-  "notes": "Part of the gh-124397 shared-iterator-must-not-crash family. The HAMT iterator is the contextvars.Context iterator; unlike dictiter/setiter (already hardened with critical sections) it takes no critical section at all. Open hamt issues #148891 (crash in HAMT during GC) and #150178 (refcount leaks in hamt allocation failure) are unrelated (GC / alloc-failure, not concurrent iteration). Distinct from #149816's 22 races (different modules). Novelty verified with `gh api -X GET search/issues` (not `gh search`, which under-reports multi-word queries): no issue references hamt_iterator / Context-iterator concurrency.",
+  "notes": "Part of the gh-124397 shared-iterator-must-not-crash family. The HAMT iterator is the contextvars.Context iterator; unlike dictiter/setiter (already hardened with critical sections) it takes no critical section at all. Open hamt issues #148891 (crash in HAMT during GC) and #150178 (refcount leaks in hamt allocation failure) are unrelated (GC / alloc-failure, not concurrent iteration). Distinct from #149816's 22 races (different modules). Novelty verified with `gh api -X GET search/issues` (not `gh search`, which under-reports multi-word queries): no issue references hamt_iterator / Context-iterator concurrency. 2026-07-26 (fleet_18): added the hamt_baseiter_tp_iternext self-pair face.",
   "related_issues": [
     {
       "num": 124397,

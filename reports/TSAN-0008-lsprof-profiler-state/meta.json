@@ -16,7 +16,22 @@
     "Modules/_lsprof.c:clearEntries | Modules/_lsprof.c:getEntry",
     "Modules/_lsprof.c:Stop | Modules/_lsprof.c:ptrace_leave_call",
     "Modules/rotatingtree.c:RotatingTree_Add | Objects/obmalloc.c:_PyMem_DebugRawFree",
-    "Modules/_lsprof.c:Stop | Modules/_lsprof.c:Stop"
+    "Modules/_lsprof.c:Stop | Modules/_lsprof.c:Stop",
+    "Modules/_lsprof.c:Stop | Modules/_lsprof.c:newProfilerEntry",
+    "Modules/_lsprof.c:Stop | Modules/_lsprof.c:newSubEntry",
+    "Modules/_lsprof.c:Stop | Python/dtoa.c:Balloc",
+    "Modules/_lsprof.c:clearEntries | Modules/_lsprof.c:ptrace_enter_call",
+    "Modules/_lsprof.c:clearEntries | Modules/_lsprof.c:ptrace_leave_call",
+    "Modules/_lsprof.c:clearEntries | Modules/rotatingtree.c:RotatingTree_Add",
+    "Modules/_lsprof.c:flush_unmatched | Modules/_lsprof.c:newProfilerEntry",
+    "Modules/_lsprof.c:flush_unmatched | Modules/_lsprof.c:newSubEntry",
+    "Modules/_lsprof.c:freeEntry | Modules/_lsprof.c:newProfilerEntry",
+    "Modules/_lsprof.c:freeEntry | Modules/rotatingtree.c:RotatingTree_Add",
+    "Modules/_lsprof.c:getSubEntry | Modules/rotatingtree.c:RotatingTree_Add",
+    "Modules/_lsprof.c:getSubEntry | Modules/rotatingtree.c:RotatingTree_Enum",
+    "Modules/rotatingtree.c:RotatingTree_Add | Modules/rotatingtree.c:RotatingTree_Enum",
+    "Modules/rotatingtree.c:RotatingTree_Add | Modules/rotatingtree.c:RotatingTree_Get",
+    "Modules/rotatingtree.c:RotatingTree_Enum | Modules/rotatingtree.c:RotatingTree_Get"
   ],
   "sites": [
     "Modules/_lsprof.c flush_unmatched:866 (read: while (pObj->currentProfilerContext) \u2014 in profiler_dealloc:984, NOT critical-section-guarded)",
@@ -41,7 +56,7 @@
     "inst-03/python/profiling_tracing-warning_threadsanitizer_data_race-tsanNEW"
   ],
   "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0 / cpython-316td, --disable-gil --with-thread-sanitizer)",
-  "notes": "cProfile moved to profiling.tracing (Profile == _lsprof.Profiler) and uses sys.monitoring with a single global tool id (2), so enabling one profiler makes ALL threads fire its callbacks into one shared instance. The callbacks + enable/disable/clear are @critical_section; the actionable gap is that profiler_dealloc runs flush_unmatched()+clearEntries() unguarded and without clearing the global monitoring events (it only calls _PyEval_SetProfile on the current thread). Confirmed capture: flush_unmatched:866 (read of currentProfilerContext, profiler_dealloc:984) races initContext:314 (write, _pystart_callback) on the same 8-byte field, plus a use-after-free SEGV. The seeded partner ptrace_leave_call:416 is the leave-side writer of the SAME field; it short-circuits at :409 on an empty context, so it only writes when the profiler is torn down while still enabled with a live non-empty stack (the fleet hit that via exception-traceback teardown during an import). That state needs an FT refcount/borrowed-ref race in monitoring dispatch and was not deterministically forcible from Python in ~200+ trials; the bug class and the flush_unmatched read site are confirmed, the exact leave-side partner frame is not.",
+  "notes": "cProfile moved to profiling.tracing (Profile == _lsprof.Profiler) and uses sys.monitoring with a single global tool id (2), so enabling one profiler makes ALL threads fire its callbacks into one shared instance. The callbacks + enable/disable/clear are @critical_section; the actionable gap is that profiler_dealloc runs flush_unmatched()+clearEntries() unguarded and without clearing the global monitoring events (it only calls _PyEval_SetProfile on the current thread). Confirmed capture: flush_unmatched:866 (read of currentProfilerContext, profiler_dealloc:984) races initContext:314 (write, _pystart_callback) on the same 8-byte field, plus a use-after-free SEGV. The seeded partner ptrace_leave_call:416 is the leave-side writer of the SAME field; it short-circuits at :409 on an empty context, so it only writes when the profiler is torn down while still enabled with a live non-empty stack (the fleet hit that via exception-traceback teardown during an import). That state needs an FT refcount/borrowed-ref race in monitoring dispatch and was not deterministically forcible from Python in ~200+ trials; the bug class and the flush_unmatched read site are confirmed, the exact leave-side partner frame is not. 2026-07-26 (fleet_18): added many more profiler-state faces (Stop/flush_unmatched/clearEntries/getSubEntry/freeEntry racing newProfilerEntry/newSubEntry/RotatingTree_Add/Enum/Get) -- all the same concurrent-cProfile teardown-vs-record race on the shared profiler/rotating-tree state (single-threaded-by-design profiler used concurrently).",
   "related_issues": [
     {
       "num": 125165,
