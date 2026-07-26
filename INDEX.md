@@ -12,6 +12,21 @@ unless a row says otherwise. Found in `fusil-tsan_fleet_01` (2026-07-15).
 > (marshal reader). The glibc/TSan false positives (tzset, TSAN-0003) are unaffected and stay
 > suppressed.
 
+## Fleet 20/21 — `--sys-monitoring` (PEP 669) campaign (TSAN-0063…)
+
+`fusil-sysmon_fleet_20` (ASan, crash-finding) + `fusil-sysmon_fleet_21` (`--tsan --sys-monitoring`,
+race-finding) on `debug-ft-nojit-{asan,tsan}`, 2026-07-26. The threaded hostile-callback region
+(fusil PR #253 contains the callback-bomb so the region runs to completion). fleet_21 is dominated by
+the **TSAN-0030** tool-name-registry race family (`monitoring_use_tool_id`/`free_tool_id` TOCTOU on
+`monitoring_tool_names[]`); the new site-pairs there (incl. `monitoring_free_tool_id_impl |
+monitoring_free_tool_id_impl`) are folded into TSAN-0030. Excluded noise: curses/libtinfo (foreign),
+subinterpreter init/teardown (`Py_EndInterpreter`/`init_static_exctypes`, per cpython#143232).
+
+| id | what | severity | notes |
+|----|------|----------|-------|
+| **TSAN-0063** | **sys.monitoring: a PY_RETURN callback that raises while a C function consumes a GENERATOR** (`sum`/`list`/`str.join` over a genexpr) corrupts the eval frame → `STACK_LEVEL()>=level` / `throwflag` / `!PyStackRef_IsNull(GETLOCAL)` assert (`generated_cases.c.h:13772/5178/9762`, via `gen_send_ex2`→`list_extend_iter_lock_held`→`PyUnicode_Join`) | MEDIUM (Py_DEBUG abort; corrupted frame on release) | **NOT a data race, NOT FT-specific** — deterministic 10/10 on `debug-gil-nojit` too; ~11-line single-threaded repro (shrinkray removed all threading). Prior art **gh-137030** CLOSED (sibling `INSTRUMENTED_FOR_ITER` assert, hypofuzz) — our build postdates its fix + still crashes with a different assert → **distinct or regression**; cf. OPEN gh-149110 (pdb-only). **Worth filing**, cross-link #137030/#149110. Generator is essential. |
+| **TSAN-0064** | *(pending isolated repro — shrinking)* **sys.monitoring callables-table race:** dispatch's borrowed read of `interp->monitoring_callables[tool][event]` (`call_one_instrument`, instrumentation.c:979) vs the **UNGUARDED** `Py_CLEAR` of that slot in the DISABLE error path (`call_instrumentation_vector:1225` — no `_PyEval_StopTheWorld`, unlike its two sibling branches) | med | fleet_21: **1284 vehicles, 303 standalone** (occurs without TSAN-0030). Distinct table from TSAN-0030 (`monitoring_callables` vs `monitoring_tool_names`); same class as TSAN-0036. This is the TSan-provable form of the fleet_20 `_Py_NegativeRefcount` crash that would not reproduce on ASan. StopTheWorld-gap / incomplete-conversion bug (sibling branches ARE guarded). |
+
 ## Real, new CPython free-threading bugs (report-worthy)
 
 | id | what races | severity | fix | notes |

@@ -245,3 +245,6 @@ TSAN-0062	Objects/dictobject.c:dictiter_iternext_threadsafe | Objects/dictobject
 TSAN-0062	Objects/dictobject.c:dictiter_iternext_threadsafe | Objects/dictobject.c:dictiter_iternextvalue
 TSAN-0062	Objects/dictobject.c:dictiter_iternext_threadsafe | Objects/dictobject.c:dictiter_reduce
 TSAN-0062	Objects/dictobject.c:dictreviter_iter_lock_held | Objects/dictobject.c:dictreviter_iternext
+TSAN-0030	Python/instrumentation.c:monitoring_free_tool_id_impl | Python/instrumentation.c:monitoring_free_tool_id_impl
+TSAN-0064	Python/instrumentation.c:call_instrumentation_vector | Python/instrumentation.c:call_one_instrument
+TSAN-0064	Python/instrumentation.c:call_instrumentation_vector | Python/instrumentation.c:call_instrumentation_vector

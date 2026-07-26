@@ -1,0 +1,38 @@
+{
+  "id": "TSAN-0063",
+  "slug": "sys-monitoring-callback-raise-generator-frame-corruption",
+  "title": "sys.monitoring: a PY_RETURN callback that raises while a C function consumes a generator corrupts the eval frame -> STACK_LEVEL()/throwflag/PyStackRef_IsNull assertion (single-threaded, not FT-specific)",
+  "description": "With sys.monitoring PY_RETURN events enabled and a callback that RAISES (a non-callable callback, which raises TypeError when dispatched, triggers it identically), calling a C function that ITERATES A GENERATOR -- sum(genexpr) / list(genexpr) / str.join(genexpr) -- corrupts the eval frame's execution state. The generator frame is resumed under instrumentation (gen_send_ex2 -> _PyEval_EvalFrameDefault) while the PY_RETURN callback raises; the instrumentation's exception handling leaves the frame's instruction pointer / stack pointer inconsistent with the bytecode, and the eval loop aborts on an integrity assertion: Python/generated_cases.c.h:13772 Assertion `STACK_LEVEL() >= level' (sibling faces: `throwflag' @:5178 in CLEANUP_THROW, `!PyStackRef_IsNull(GETLOCAL(oparg))' @:9762 in LOAD_FAST -- same bug, different landing point in the rewritten instruction stream). Crash path: _PyEval_EvalFrameDefault <- gen_send_ex2/gen_iternext (Objects/genobject.c) <- list_extend_iter_lock_held (Objects/listobject.c:1318) <- PyUnicode_Join / _PyList_Extend / sum. The GENERATOR is essential: a materialised list (str.join(['a','b'])) or a plain non-generator call does NOT trigger it (characterised by reduction). NOT free-threading specific and NOT a data race: deterministic (10/10), single-threaded, reproduces on a normal GIL debug build (debug-gil-nojit) as well as the free-threaded build and under ASan. Requires a Py_DEBUG build for the assertion (a release build silently runs on the corrupted frame).",
+  "crash_signature": "Python/generated_cases.c.h:13772 Assertion `STACK_LEVEL() >= level' failed in _PyEval_EvalFrameDefault (reached via gen_send_ex2 -> list_extend_iter_lock_held -> PyUnicode_Join/sum/list over a generator, under a raising sys.monitoring PY_RETURN callback)",
+  "crash_signature_alt": "same corruption lands as Assertion `throwflag' @generated_cases.c.h:5178 (CLEANUP_THROW) or `!PyStackRef_IsNull(GETLOCAL(oparg))' @:9762 (LOAD_FAST)",
+  "signatures": [],
+  "sites": [
+    "Python/instrumentation.c call_one_instrument / _Py_call_instrumentation_* (dispatches the raising PY_RETURN callback)",
+    "Objects/genobject.c gen_send_ex2:281 / gen_iternext:767 (the resumed generator frame that aborts)",
+    "Objects/listobject.c list_extend_iter_lock_held:1318 (the C consumer iterating the generator)",
+    "Python/generated_cases.c.h:13772 (STACK_LEVEL assert) / :5178 (throwflag) / :9762 (PyStackRef_IsNull)"
+  ],
+  "race_kind": "NOT a data race -- a single-threaded eval-frame integrity corruption. The instrumentation's handling of an exception raised from a PY_RETURN callback during a generator resume leaves the frame's instr_ptr/stack_pointer inconsistent with the bytecode.",
+  "shared_state": "n/a (single-threaded)",
+  "severity": "MEDIUM (Py_DEBUG assertion abort; on a release build the frame runs corrupted, which is a latent memory-safety concern). Reachable from pure Python via the documented sys.monitoring API.",
+  "reproduced": true,
+  "repro": "repro.py",
+  "repro_reliability": "HIGH: 10/10 deterministic on debug-gil-nojit, debug-ft-nojit, and debug-ft-nojit-asan (CPython 3.16.0a0, heads/main:a1d580430c8). ~11 lines, single-threaded, stdlib-only. sum()/list()/str.join() over a genexpr all trigger it; a raising callback and a non-callable (TypeError-on-dispatch) callback are equivalent.",
+  "suggested_fix": "The sys.monitoring event-dispatch path must restore the interpreter-frame state (instr_ptr / stack pointer / throwflag) consistently when a callback raises during a generator resume, so a raising PY_RETURN (or other) callback cannot leave the eval loop on an inconsistent frame. Likely the same area as the fix for gh-137030.",
+  "status": "candidate",
+  "upstream_issue": null,
+  "found_date": "2026-07-26",
+  "found_in": "fusil --sys-monitoring (PEP-669 hostile-callback mode; fleet fusil-sysmon_fleet_20, debug-ft-nojit-asan). ~29 crash dirs (multiprocessing_spawn STACK_LEVEL, code PyStackRef_IsNull, platform throwflag). Minimal repro extracted by shrinkray (which removed all threading -> single-threaded deterministic).",
+  "vehicles": [
+    "fusil-sysmon_fleet_20/inst-01/python-2/multiprocessing_spawn-assertion (STACK_LEVEL)",
+    "fusil-sysmon_fleet_20/inst-01/python-2/code-assertion (PyStackRef_IsNull)",
+    "fusil-sysmon_fleet_20/inst-01/python-2/platform-assertion (throwflag)"
+  ],
+  "confirmed_build": "python_build_matrix/builds/debug-gil-nojit + debug-ft-nojit + debug-ft-nojit-asan (CPython 3.16.0a0, heads/main:a1d580430c8).",
+  "confirmed_unfixed_on": "heads/main:a1d580430c8 (Jul 2026). Our build POSTDATES the fix for gh-137030 (a sibling monitoring+iterator eval assert), yet this still crashes with a DIFFERENT assert -> distinct bug or an incomplete-fix/regression of #137030.",
+  "notes": "Found via the free-threading sys.monitoring campaign but this is a GENERAL sys.monitoring bug, not FT-specific (reproduces on a plain GIL debug build). Prior art: gh-137030 (CLOSED/COMPLETED -- 'Assertion failure due to unexpected INSTRUMENTED_FOR_ITER opcode', reported by hypofuzz, same monitoring+generator family, DIFFERENT assert); this repro still aborts on a build that postdates #137030's fix. Also cf. OPEN gh-149110 ('!_PyFrame_IsIncomplete(frame->f_frame)', triggered only via pdb backend='monitoring'; this reproduces from plain sys.monitoring). WORTH FILING as a fresh issue cross-linking #137030 (flag the possible regression/incomplete-fix) and #149110. Recorded here as a crash finding (like TSAN-0033) though it is neither a data race nor FT-specific -- it is the primary sys.monitoring crash surfaced by fleet_20.",
+  "related_issues": [
+    {"num": 137030, "note": "CLOSED/COMPLETED sibling (INSTRUMENTED_FOR_ITER assert, monitoring+generator, hypofuzz). Our build postdates the fix + still crashes with STACK_LEVEL -> distinct or regression."},
+    {"num": 149110, "note": "OPEN (!_PyFrame_IsIncomplete, pdb backend='monitoring' only). Same family, different assert; ours fires from plain sys.monitoring."}
+  ]
+}

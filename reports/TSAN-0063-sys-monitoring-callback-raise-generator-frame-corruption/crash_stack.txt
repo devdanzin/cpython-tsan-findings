@@ -1,0 +1,40 @@
+python: Python/generated_cases.c.h:13772: PyObject *_PyEval_EvalFrameDefault(PyThreadState *, _PyInterpreterFrame *, int): Assertion `STACK_LEVEL() >= level' failed.
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==11476==ERROR: AddressSanitizer: ABRT on unknown address 0x03e800002cd4 (pc 0x7c89256a648c bp 0x7ffc345512e0 sp 0x7ffc345512a0 T0)
+    #0 0x7c89256a648c in __pthread_kill_implementation nptl/pthread_kill.c:44:76
+    #1 0x7c89256a648c in __pthread_kill_internal nptl/pthread_kill.c:89:10
+    #2 0x7c89256a648c in pthread_kill nptl/pthread_kill.c:100:10
+    #3 0x7c8925645b7d in raise signal/../sysdeps/posix/raise.c:26:13
+    #4 0x7c89256288eb in abort stdlib/abort.c:77:3
+    #5 0x7c8925629978 in __libc_message_impl libio/../sysdeps/posix/libc_fatal.c:138:3
+    #6 0x7c892563bf74 in __libc_message_wrapper assert/../include/stdio.h:203:3
+    #7 0x7c892563bf74 in __assert_fail assert/assert.c:37:3
+    #8 0x595ade8bca54 in _PyEval_EvalFrameDefault /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/generated_cases.c.h:13772:13
+    #9 0x595ade4ddb17 in _PyEval_EvalFrame /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_ceval.h:122:16
+    #10 0x595ade4ddb17 in gen_send_ex2 /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/genobject.c:281:24
+    #11 0x595ade4d8489 in gen_iternext /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/genobject.c:767:9
+    #12 0x595ade4116e5 in iternext /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/abstract.c:2876:18
+    #13 0x595ade4116e5 in PyIter_Next /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/abstract.c:2926:11
+    #14 0x595ade85161a in builtin_sum_impl /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/bltinmodule.c:2930:20
+    #15 0x595ade85161a in builtin_sum /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/clinic/bltinmodule.c.h:1315:20
+    #16 0x595ade5be19a in cfunction_vectorcall_FASTCALL_KEYWORDS /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Objects/methodobject.c:465:24
+    #17 0x595ade46e3ef in _PyObject_VectorcallTstate /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_call.h:144:11
+    #18 0x595ade85ac39 in _Py_VectorCallInstrumentation_StackRefSteal /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/ceval.c:768:11
+    #19 0x595ade89b6d3 in _PyEval_EvalFrameDefault /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/generated_cases.c.h:1906:35
+    #20 0x595ade859ad3 in _PyEval_EvalFrame /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/./Include/internal/pycore_ceval.h:122:16
+    #21 0x595ade859ad3 in _PyEval_Vector /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/ceval.c:2172:12
+    #22 0x595ade858eaa in PyEval_EvalCode /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/ceval.c:679:21
+    #23 0x595adea864cf in run_eval_code_obj /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/pythonrun.c:1406:12
+    #24 0x595adea85b51 in run_mod /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/pythonrun.c:1509:19
+    #25 0x595adea7f914 in _PyRun_File /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/pythonrun.c:1332:15
+    #26 0x595adea7d190 in _PyRun_SimpleFile /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/pythonrun.c:544:15
+    #27 0x595adea7c5c0 in _PyRun_AnyFile /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Python/pythonrun.c:92:18
+    #28 0x595adeb03b73 in pymain_run_file_obj /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Modules/main.c:478:24
+    #29 0x595adeb03b73 in pymain_run_file /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Modules/main.c:494:20
+    #30 0x595adeb02224 in pymain_run_python /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Modules/main.c:804:21
+    #31 0x595adeb02224 in Py_RunMain /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Modules/main.c:891:5
+    #32 0x595adeb0319f in pymain_main /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Modules/main.c:921:12
+    #33 0x595adeb03317 in Py_BytesMain /home/danzin/projects/python_build_matrix/builds/debug-ft-nojit-asan/Modules/main.c:945:12
+    #34 0x7c892562a600 in __libc_start_call_main csu/../sysdeps/nptl/libc_start_call_main.h:59:16
+    #35 0x7c892562a717 in __libc_start_main csu/../csu/libc-start.c:360:3
