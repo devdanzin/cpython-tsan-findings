@@ -1,0 +1,39 @@
+{
+  "id": "TSAN-0064",
+  "slug": "sys-monitoring-callables-table-disable-clear-race",
+  "title": "sys.monitoring: the DISABLE error branch clears interp->monitoring_callables[tool][event] WITHOUT stop-the-world (instrumentation.c:1225), racing the borrowed dispatch read in call_one_instrument (:979)",
+  "description": "call_instrumentation_vector handles a callback's DISABLE return in three branches (Python/instrumentation.c:1209-1226). The first two mutate instrumentation state under _PyEval_StopTheWorld/_PyEval_StartTheWorld (:1210-1212 remove_tools, :1216-1218 remove_local_tool). The THIRD branch -- taken when the event cannot be disabled per-location (PyErr_Format 'Cannot disable %s events. Callback removed.', e.g. C_RETURN / C_RAISE) -- does `Py_CLEAR(interp->monitoring_callables[tool][event]);` at :1225 with the world RUNNING and no lock/critical section. That slot is interpreter-global state read BORROWED by every dispatching thread: call_one_instrument does `PyObject *instrument = interp->monitoring_callables[tool][event];` (:979) and then calls it without holding a strong reference. So the unguarded clear races the concurrent borrowed reads (TSan: write :1225 vs previous read :979, 'Location is global _PyRuntime'), and it drops what may be the callback's last reference while another thread is about to invoke it -- i.e. the write is both a data race and a use-after-free / over-decref window on the callback object. This is a provable incomplete conversion: the two sibling branches immediately above are stop-the-world-guarded, and the comment on the clear ('Clear tool to prevent infinite loop') shows it was added for a single-threaded liveness concern without the FT treatment its siblings received.",
+  "signatures": [
+    "Python/instrumentation.c:call_instrumentation_vector | Python/instrumentation.c:call_one_instrument",
+    "Python/instrumentation.c:call_instrumentation_vector | Python/instrumentation.c:call_instrumentation_vector"
+  ],
+  "sites": [
+    "Python/instrumentation.c call_instrumentation_vector:1225 (WRITE: Py_CLEAR(interp->monitoring_callables[tool][event]), NO _PyEval_StopTheWorld -- the DISABLE-on-non-disableable-event error branch)",
+    "Python/instrumentation.c call_one_instrument:979 (borrowed READ: PyObject *instrument = interp->monitoring_callables[tool][event], then vectorcalled at :986 with no strong ref)",
+    "Python/instrumentation.c call_instrumentation_vector:1198 (the dispatch call into call_one_instrument)",
+    "Python/instrumentation.c:1210-1212 / :1216-1218 (the two SIBLING DISABLE branches, both correctly _PyEval_StopTheWorld-guarded)"
+  ],
+  "race_kind": "unsynchronized write (Py_CLEAR = read + NULL-store + Py_DECREF) to interpreter-global instrumentation state, racing concurrent borrowed reads of the same slot from the monitoring dispatch path. Data race + a refcount/UAF window on the callback object (the clear can drop its last reference while a sibling thread holds it borrowed and is about to call it).",
+  "shared_state": "interp->monitoring_callables[tool_id][event] -- the interpreter-global sys.monitoring callback table (distinct from TSAN-0030's interp->monitoring_tool_names[] tool-NAME registry).",
+  "severity": "MEDIUM-HIGH. Data race on interpreter-global state reachable from pure Python via the documented sys.monitoring API (a callback returning DISABLE for C_RETURN/C_RAISE). Beyond the race, the unguarded Py_CLEAR can free the callback under a concurrently-dispatching thread -- the likely mechanism behind the _Py_NegativeRefcount / cell_dealloc over-decref aborts seen in the ASan fleet (fleet_20).",
+  "reproduced": true,
+  "repro": "repro.py",
+  "repro_reliability": "HIGH: the isolated stdlib-only repro.py reports the race 5/6 runs on debug-ft-nojit-tsan (verified 2026-07-26). ~40 lines, no fuzzer scaffolding: 6 threads x register_callback+set_events on CALL/C_RETURN/C_RAISE/STOP_ITERATION with a callback returning DISABLE every 11th dispatch. Provenance: fleet source 4/4 -> extracted 275-line monitoring region 1/3 -> shrinkray 63 lines (repro_raw_shrinkray.py) -> hand-cleaned repro.py. Verify with: PYTHON_GIL=0 DEBUGINFOD_URLS= TSAN_OPTIONS=halt_on_error=0 setarch -R <debug-ft-nojit-tsan>/python repro.py -- look for 'call_instrumentation_vector ... instrumentation.c:1225' racing 'call_one_instrument ... :979'. fleet_tsan_report.txt is a verbatim fleet_21 report of the race (standalone, no TSAN-0030 in the same session).",
+  "suggested_fix": "Wrap the :1225 Py_CLEAR in _PyEval_StopTheWorld/_PyEval_StartTheWorld exactly as the two sibling branches do (or clear the slot through the same synchronized path _PyMonitoring_RegisterCallback uses, which IS stop-the-world-guarded at :3086-3091). Dropping the callback reference while other threads may hold it borrowed from :979 should additionally be deferred (take a strong reference in call_one_instrument, or free after the world restarts).",
+  "status": "candidate",
+  "upstream_issue": null,
+  "found_date": "2026-07-26",
+  "found_in": "fusil --tsan --sys-monitoring (fleet fusil-sysmon_fleet_21, debug-ft-nojit-tsan): 1284 vehicles, 303 of them WITHOUT any TSAN-0030 race in the same session (so it is independent, not a face of the tool-name registry race). Also the likely mechanism behind ~28 _Py_NegativeRefcount aborts in the ASan fleet (fusil-sysmon_fleet_20) that could not be reproduced in isolation as a crash.",
+  "vehicles": [
+    "fusil-sysmon_fleet_21/inst-01/python/email_headerregistry-warning_threadsanitizer_data_race-tsanNEW (standalone: this race only, no TSAN-0030)",
+    "fusil-sysmon_fleet_21/inst-01/python/curses_has_key-warning_threadsanitizer_data_race-tsanNEW",
+    "fusil-sysmon_fleet_21/inst-01/python/ipaddress-warning_threadsanitizer_data_race-tsanNEW"
+  ],
+  "confirmed_build": "python_build_matrix/builds/debug-ft-nojit-tsan (CPython 3.16.0a0, heads/main:a1d580430c8, --disable-gil --with-thread-sanitizer).",
+  "confirmed_unfixed_on": "heads/main:a1d580430c8 (Jul 2026).",
+  "notes": "DISTINCT from TSAN-0030 (which races interp->monitoring_tool_names[] via use_tool_id/free_tool_id TOCTOU) -- different table, different functions, and it occurs standalone in 303 fleet_21 sessions. Same CLASS as TSAN-0036 (instrumentation state mutated without the synchronization its readers need) and TSAN-0011 (unlocked lazy init of interpreter-global hook state). Investigation note: an earlier analysis of the fleet_20 crash face wrongly blamed _PyMonitoring_RegisterCallback (:3089) -- that function IS _PyEval_StopTheWorld-guarded, and a direct dispatch-vs-register repro is TSan-clean. The real unguarded write is this DISABLE-branch clear at :1225. Worth filing (or folding into the sys.monitoring FT umbrella alongside TSAN-0030/#154348) -- the fix is a two-line stop-the-world wrap matching the sibling branches.",
+  "related_issues": [
+    {"num": 154348, "note": "OPEN -- TSAN-0030, the sibling sys.monitoring FT race on the tool-NAME registry (monitoring_use_tool_id_impl TOCTOU). Different table; this one is the callables table."},
+    {"num": 136870, "note": "PR #136994 converted LOCK_CODE sites to stop-the-world precisely because LOCK_CODE does not exclude eval-loop readers -- same reasoning applies to this unguarded clear (cf. TSAN-0036)."}
+  ]
+}
