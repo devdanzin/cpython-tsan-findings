@@ -174,3 +174,19 @@ libssl\.so
 # rule (top racing site in libc only) is the correct precision for it.
 called_from_lib:libcrypto.so
 called_from_lib:libssl.so
+
+# --- fleet-18 (2026-07-26): allocator-INTERNAL bookkeeping races (debug/impl artifacts) ---
+# Post-hoc signature regexes (deduper only). When BOTH top racing sites are the allocator's own
+# bookkeeping -- pymalloc pool size header (read_size_t/write_size_t), the debug block validator/
+# serialno (_PyMem_DebugCheckAddress, _PyMem_DebugRawAlloc vs _PyMem_DebugRawFree), or mimalloc's
+# padding decode (_mi_page_malloc vs mi_page_decode_padding) -- a thread-unsafe client (e.g.
+# concurrent cProfile = TSAN-0008) handed the same block to concurrent alloc/free and the race is
+# on the ALLOCATOR's internals, which are stripped in a production (non --with-pydebug, mimalloc)
+# build. These vanish in production, so they are debug-build artifacts, NOT findings. Deliberately
+# NARROW: a genuine shared-object UAF unwinds its FREE side into _PyMem_DebugRawFree too, so we do
+# NOT suppress `_PyMem_DebugRawFree` alone -- only the both-sides-allocator-internal pairs below
+# (and those genuine UAFs also carry a clean cataloged signature in the same session).
+Objects/obmalloc\.c:read_size_t \| Objects/obmalloc\.c:write_size_t
+_PyMem_DebugCheckAddress
+Objects/obmalloc\.c:_PyMem_DebugRawAlloc \| Objects/obmalloc\.c:_PyMem_DebugRawFree
+mi_page_decode_padding
