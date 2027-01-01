@@ -1,0 +1,31 @@
+{
+  "id": "TSAN-0065",
+  "slug": "uuid-hash-cached-hash-race",
+  "title": "_uuid: Uuid_hash reads and writes uuid->cached_hash non-atomically (Modules/_uuidmodule.c:1529 read vs :1530 write)",
+  "description": "The C implementation of _uuid.UUID (Modules/_uuidmodule.c) caches its computed hash in a plain `Py_hash_t cached_hash` struct field (initialized to -1 in Uuid_new at :1034). In Uuid_hash (:1523-1533), the lazy cache check (`if (uuid->cached_hash == -1)` at :1529), cache write (`uuid->cached_hash = Py_HashBuffer(...)` at :1530), and final return (`return uuid->cached_hash` at :1532) all use plain non-atomic memory accesses with no synchronization. Unlike `bytes_hash` / `unicode_hash` -- which use `_Py_atomic_load_ssize_relaxed` and `_Py_atomic_store_ssize_relaxed` under `Py_GIL_DISABLED` -- Uuid_hash performs unsynchronized concurrent reads and writes when multiple threads call `hash()` on a shared freshly-created UUID instance, which is a C11 data race (undefined behavior) and immediately trips ThreadSanitizer.",
+  "signatures": [
+    "Modules/_uuidmodule.c:Uuid_hash | Modules/_uuidmodule.c:Uuid_hash"
+  ],
+  "sites": [
+    "Modules/_uuidmodule.c Uuid_hash:1529 (plain READ: `if (uuid->cached_hash == -1)`)",
+    "Modules/_uuidmodule.c Uuid_hash:1530 (plain WRITE: `uuid->cached_hash = Py_HashBuffer(uuid->bytes, sizeof(uuid->bytes))`)",
+    "Modules/_uuidmodule.c Uuid_hash:1532 (plain READ: `return uuid->cached_hash;` -- can also observe a torn/stale value without atomic load)"
+  ],
+  "race_kind": "unsynchronized lazy-cache read/write on a shared immutable object field (`uuidobject.cached_hash`, Py_hash_t) -- missing `_Py_atomic_load_ssize_relaxed` / `_Py_atomic_store_ssize_relaxed` under `Py_GIL_DISABLED`.",
+  "shared_state": "uuidobject.cached_hash (Py_hash_t field on a shared _uuid.UUID instance)",
+  "severity": "LOW-MODERATE. C11 data race (undefined behavior) on a standard-library immutable value type frequently shared across threads as dict/set keys. The computed hash is deterministic from immutable `uuid->bytes`, so in practice on x86-64/ARM64 it is unlikely to corrupt memory directly, but it is UB under C11, violates CPython's free-threading zero-TSan-race policy (`suppressions_free_threading.txt` is empty), and is trivial to fix with relaxed atomics matching `bytes_hash` / `unicode_hash`.",
+  "reproduced": true,
+  "repro": "repro.py",
+  "repro_reliability": "DETERMINISTIC: 5/5 runs exit 66 (TSan data race) in ~1s on debug-ft-tsan (verified 2026-12-02). 4 threads racing `hash()` over 500 shared `uuid.UUID` instances behind a `threading.Barrier`. Verify with: `DEBUGINFOD_URLS= PYTHON_GIL=0 TSAN_OPTIONS=halt_on_error=1:symbolize=1:exitcode=66:history_size=4 setarch -R <debug-ft-tsan>/python repro.py`.",
+  "suggested_fix": "Use relaxed atomic load/store on `uuid->cached_hash` (matching `_PyBytes_GET_CACHED_HASH` / `bytes_hash` in `Objects/bytesobject.c` and `Include/internal/pycore_bytesobject.h`): load into a local `Py_hash_t hash = _Py_atomic_load_ssize_relaxed(&uuid->cached_hash);`, compute `Py_HashBuffer(...)` if `hash == -1`, store with `_Py_atomic_store_ssize_relaxed(&uuid->cached_hash, hash);`, and return the local `hash`.",
+  "status": "candidate",
+  "upstream_issue": null,
+  "found_date": "2026-12-01",
+  "found_in": "fusil --tsan (200-session stdlib run, debug-ft-tsan): 1 vehicle (`uuid-warning_threadsanitizer_data_race-tsanNEW`).",
+  "vehicles": [
+    "uuid-warning_threadsanitizer_data_race-tsanNEW"
+  ],
+  "confirmed_build": "CPython 3.16.0a2+dev (heads/main:f18fb837869, --disable-gil --with-pydebug --with-thread-sanitizer, GCC 13.3.0).",
+  "confirmed_unfixed_on": "heads/main:f18fb837869 (Dec 2026).",
+  "notes": "Clean, deterministic, stdlib-only reproducer. Same lazy-cached-hash pattern already fixed with relaxed atomics in `bytesobject.c` (`_PyBytes_GET_CACHED_HASH`) and `unicodeobject.c`, missed in the new C `_uuid.UUID` implementation."
+}
